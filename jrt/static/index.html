@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>JRT</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">JRT</div>
+        <div>
+          <h1>JRT</h1>
+          <p>Train robot policies from your browser.</p>
+        </div>
+      </div>
+      <div class="chips" id="chips"></div>
+    </header>
+
+    <main>
+      <section class="card datasets">
+        <div class="card-head">
+          <h2>1. Dataset</h2>
+          <button class="ghost" id="refresh">Refresh</button>
+        </div>
+
+        <p class="hint" id="datasets-hint">Loading datasets...</p>
+        <div class="list" id="dataset-list"></div>
+
+        <details class="fold">
+          <summary>Make a demo dataset (no robot needed)</summary>
+          <p class="hint">Writes a real dataset with a 2D robot arm moving a dot to a target. Good for a first CPU run.</p>
+          <div class="row">
+            <label>Name <input id="demo-name" value="demo_reach" /></label>
+            <label>Episodes <input id="demo-episodes" type="number" value="8" min="1" max="200" /></label>
+            <label>Frames <input id="demo-frames" type="number" value="40" min="5" max="500" /></label>
+          </div>
+          <button class="secondary" id="demo-create">Create demo dataset</button>
+        </details>
+
+        <details class="fold">
+          <summary>Download a dataset from Hugging Face</summary>
+          <p class="hint">Type a dataset id from the Hugging Face Hub, for example <code>your-name/my-task</code>. JRT downloads it to your local cache.</p>
+          <div class="row">
+            <label class="grow">Dataset id <input id="hf-id" placeholder="your-name/my-task" /></label>
+          </div>
+          <button class="secondary" id="hf-download">Download and inspect</button>
+        </details>
+      </section>
+
+      <section class="card train">
+        <div class="card-head">
+          <h2>2. Training</h2>
+          <span class="pill" id="device-pill">device: ?</span>
+        </div>
+
+        <div class="row">
+          <label class="grow">Dataset <select id="dataset-select"></select></label>
+        </div>
+        <div class="row">
+          <label class="grow">Policy <select id="policy-select"></select></label>
+          <label>Device
+            <select id="device-select">
+              <option value="cpu">cpu</option>
+              <option value="cuda">cuda</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint" id="policy-note"></p>
+
+        <div class="row">
+          <label>Steps <input id="steps" type="number" value="200" min="1" /></label>
+          <label>Batch <input id="batch" type="number" value="4" min="1" /></label>
+          <label>Save every <input id="save" type="number" value="200" min="1" /></label>
+        </div>
+        <div class="row">
+          <label class="grow">Run name <input id="run-name" placeholder="my-first-policy" /></label>
+        </div>
+
+        <button class="primary" id="start">Start training</button>
+        <p class="hint" id="train-hint">Training writes its log, config and checkpoints to the run folder.</p>
+      </section>
+
+      <section class="card live">
+        <div class="card-head">
+          <h2>Live run</h2>
+          <button class="ghost danger" id="stop" hidden>Stop</button>
+        </div>
+        <div class="live-body" id="live-empty">
+          <p class="hint">No run yet. Start one, or make a demo dataset first.</p>
+        </div>
+        <div id="live-content" hidden>
+          <div class="stats">
+            <div><span>Status</span><b id="live-status">-</b></div>
+            <div><span>Step</span><b id="live-step">-</b></div>
+            <div><span>Loss</span><b id="live-loss">-</b></div>
+            <div><span>Time</span><b id="live-time">-</b></div>
+          </div>
+          <canvas id="chart" height="130"></canvas>
+          <pre class="log" id="live-log"></pre>
+        </div>
+      </section>
+
+      <section class="card history">
+        <div class="card-head">
+          <h2>History</h2>
+          <span class="pill" id="runs-count">0 runs</span>
+        </div>
+        <div class="list" id="run-list"></div>
+      </section>
+    </main>
+
+    <footer>
+      JRT is a thin web layer over the robot learning library.
+      Training output lives in <code>runs/</code>.
+    </footer>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,23 @@
+# Training library checkout (clone again with: git clone https://github.com/huggingface/lerobot.git)
+lerobot/
+
+# Local datasets and training runs (large, machine specific)
+datasets/
+runs/
+outputs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs
+*.log
