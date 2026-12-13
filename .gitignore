@@ -6,8 +6,9 @@ datasets/
 runs/
 outputs/
 
-# Skill memory written by the app
+# Skill memory and user scripts written by the app
 skills.json
+scripts/
 
 # Python
 __pycache__/

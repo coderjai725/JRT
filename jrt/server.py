@@ -86,6 +86,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "runs": MANAGER.list()})
             if path == "/api/robots":
                 return self._json({"ok": True, **robot.robot_catalog()})
+            if path == "/api/envs":
+                return self._json({"ok": True, "environments": core.environments()})
+            if path == "/api/scripts":
+                return self._json({"ok": True, "scripts": core.list_scripts()})
             if path == "/api/skills":
                 return self._json({"ok": True, "skills": robot.list_skills()})
             if path == "/api/code":
@@ -129,7 +133,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._error("Run not found.", 404)
                 stopped = MANAGER.stop(run_id)
                 return self._json({"ok": True, "stopped": stopped})
-            if path in {"/api/robot/calibrate", "/api/robot/record", "/api/robot/run"}:
+            if path in {"/api/robot/calibrate", "/api/robot/record", "/api/robot/run", "/api/robot/teleoperate", "/api/eval", "/api/scripts/run"}:
                 body = self._read_json()
                 if MANAGER.active() is not None:
                     raise ValueError("Another run is active. Stop it first.")
@@ -137,6 +141,12 @@ class Handler(BaseHTTPRequestHandler):
                     run = MANAGER.start_calibrate(body)
                 elif path.endswith("record"):
                     run = MANAGER.start_record(body)
+                elif path.endswith("teleoperate"):
+                    run = MANAGER.start_teleoperate(body)
+                elif path.endswith("/run") and "scripts" in path:
+                    run = MANAGER.start_script(str(body.get("name") or "script"), str(body.get("code") or ""))
+                elif path == "/api/eval":
+                    run = MANAGER.start_eval(body)
                 else:
                     run = MANAGER.start_rollout(body)
                 return self._json({"ok": True, "run": run.snapshot()})
@@ -172,6 +182,7 @@ class Handler(BaseHTTPRequestHandler):
             "env": core.env_status(),
             "datasets": local,
             "skills": robot.list_skills(),
+            "scripts": core.list_scripts(),
             "runs": MANAGER.list(),
             "active": active.snapshot() if active else None,
             "datasets_dir": str(core.DATASETS_DIR),

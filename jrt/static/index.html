@@ -12,46 +12,50 @@
         <div class="logo">JRT</div>
         <div>
           <h1>JRT</h1>
-          <p>Train robot policies from your browser. Record, train, run.</p>
+          <p data-i18n="subtitle">Train robot policies from your browser. Record, train, run.</p>
         </div>
       </div>
       <div class="chips" id="chips"></div>
+      <select id="lang" class="lang" aria-label="Language">
+        <option value="en">English</option>
+        <option value="hi">Hinglish</option>
+      </select>
     </header>
 
     <main>
       <section class="card datasets">
         <div class="card-head">
-          <h2>1. Dataset</h2>
-          <button class="ghost" id="refresh">Refresh</button>
+          <h2 data-i18n="sec_dataset">1. Dataset</h2>
+          <button class="ghost" id="refresh" data-i18n="refresh">Refresh</button>
         </div>
 
         <p class="hint" id="datasets-hint">Loading datasets...</p>
         <div class="list" id="dataset-list"></div>
 
         <details class="fold">
-          <summary>Make a demo dataset (no robot needed)</summary>
-          <p class="hint">Writes a real dataset with a 2D robot arm moving a dot to a target. Good for a first CPU run.</p>
+          <summary data-i18n="demo_title">Make a demo dataset (no robot needed)</summary>
+          <p class="hint" data-i18n="demo_hint">Writes a real dataset with a 2D robot arm moving a dot to a target.</p>
           <div class="row">
             <label>Name <input id="demo-name" value="demo_reach" /></label>
             <label>Episodes <input id="demo-episodes" type="number" value="8" min="1" max="200" /></label>
             <label>Frames <input id="demo-frames" type="number" value="40" min="5" max="500" /></label>
           </div>
-          <button class="secondary" id="demo-create">Create demo dataset</button>
+          <button class="secondary" id="demo-create" data-i18n="demo_btn">Create demo dataset</button>
         </details>
 
         <details class="fold">
-          <summary>Download a dataset from Hugging Face</summary>
-          <p class="hint">Type a dataset id from the Hugging Face Hub, for example <code>your-name/my-task</code>.</p>
+          <summary data-i18n="hf_title">Download a dataset from Hugging Face</summary>
+          <p class="hint" data-i18n="hf_hint">Type a dataset id from the Hugging Face Hub, for example your-name/my-task.</p>
           <div class="row">
             <label class="grow">Dataset id <input id="hf-id" placeholder="your-name/my-task" /></label>
           </div>
-          <button class="secondary" id="hf-download">Download and inspect</button>
+          <button class="secondary" id="hf-download" data-i18n="hf_btn">Download and inspect</button>
         </details>
       </section>
 
       <section class="card train">
         <div class="card-head">
-          <h2>2. Training</h2>
+          <h2 data-i18n="sec_train">2. Training</h2>
           <span class="pill" id="device-pill">device: ?</span>
         </div>
 
@@ -78,13 +82,13 @@
           <label class="grow">Run name <input id="run-name" placeholder="my-first-policy" /></label>
         </div>
 
-        <button class="primary" id="start">Start training</button>
-        <p class="hint" id="train-hint">Training writes its log, config and checkpoints to the run folder.</p>
+        <button class="primary" id="start" data-i18n="train_btn">Start training</button>
+        <p class="hint" id="train-hint" data-i18n="train_hint">Training writes its log, config and checkpoints to the run folder.</p>
       </section>
 
       <section class="card robot">
         <div class="card-head">
-          <h2>3. Robot</h2>
+          <h2 data-i18n="sec_robot">3. Robot</h2>
           <span class="pill" id="port-pill">no port found</span>
         </div>
 
@@ -107,11 +111,11 @@
           <textarea id="robot-cameras" rows="3" placeholder='{"front": {"type": "opencv", "index_or_path": 0, "width": 640, "height": 480, "fps": 30}}'></textarea>
         </details>
 
-        <button class="secondary" id="calibrate">Calibrate robot</button>
-        <p class="hint">Calibration moves the arm to its middle position and asks you to move it by hand. Run it once per arm.</p>
+        <button class="secondary" id="calibrate" data-i18n="calibrate_btn">Calibrate robot</button>
+        <p class="hint" data-i18n="calibrate_hint">Calibration moves the arm to its middle position and asks you to move it by hand.</p>
 
         <div class="divider"></div>
-        <h3>Record demonstrations with the leader arm</h3>
+        <h3 data-i18n="record_title">Record demonstrations with the leader arm</h3>
         <div class="row">
           <label class="grow">Leader type <select id="teleop-type"></select></label>
           <label class="grow">Leader port <input id="teleop-port" list="port-list" placeholder="COM4" /></label>
@@ -127,26 +131,92 @@
           <label>Episode seconds <input id="record-time" type="number" value="30" min="1" /></label>
           <label>Reset seconds <input id="record-reset" type="number" value="15" min="1" /></label>
         </div>
-        <button class="primary" id="record">Start recording</button>
-        <p class="hint" id="robot-hint">Recording saves video and joint data. Stop any run before you start a new one.</p>
+        <button class="primary" id="record" data-i18n="record_btn">Start recording</button>
+        <p class="hint" id="robot-hint" data-i18n="robot_hint">Recording saves video and joint data. Stop any run before you start a new one.</p>
 
         <div class="divider"></div>
-        <h3>Run a trained skill on the robot</h3>
+        <h3 data-i18n="run_title">Run a trained skill on the robot</h3>
         <div class="row">
           <label class="grow">Skill <select id="skill-run-select"></select></label>
           <label>Seconds <input id="run-duration" type="number" value="60" min="1" /></label>
         </div>
-        <button class="primary" id="run-skill">Run on robot</button>
-        <p class="hint" id="run-hint">The robot moves on its own. Keep the power switch within reach and the area clear.</p>
+        <button class="primary" id="run-skill" data-i18n="run_btn">Run on robot</button>
+        <p class="hint" id="run-hint" data-i18n="run_hint">The robot moves on its own. Keep the power switch within reach.</p>
+      </section>
+
+      <section class="card setup">
+        <div class="card-head">
+          <h2 data-i18n="sec_setup">4. USB connect</h2>
+          <button class="ghost" id="ports-refresh" data-i18n="refresh">Refresh</button>
+        </div>
+        <p class="hint" data-i18n="setup_hint">Plug the arm into USB. JRT lists the ports above. Two setup steps need a terminal, because they ask you to plug motors one by one.</p>
+
+        <div class="row">
+          <label class="grow">Setup motors (follower, then leader)
+            <input id="cmd-setup-motors" readonly />
+          </label>
+          <button class="secondary" data-copy="cmd-setup-motors" data-i18n="copy">Copy</button>
+        </div>
+        <div class="row">
+          <label class="grow">Find the port
+            <input id="cmd-find-port" readonly />
+          </label>
+          <button class="secondary" data-copy="cmd-find-port" data-i18n="copy">Copy</button>
+        </div>
+
+        <div class="divider"></div>
+        <h3 data-i18n="move_title">Move the robot by hand</h3>
+        <p class="hint" data-i18n="move_hint">Teleoperation: you move the leader arm, the follower copies it. Press Stop to end.</p>
+        <button class="primary" id="teleoperate" data-i18n="teleop_btn">Start moving (teleoperate)</button>
+      </section>
+
+      <section class="card env">
+        <div class="card-head">
+          <h2 data-i18n="sec_env">5. Environment</h2>
+          <span class="pill" id="env-pill">simulation</span>
+        </div>
+        <p class="hint" data-i18n="env_hint">Test a trained skill in a simulation before you run it on the real arm. Each environment needs its own extra package.</p>
+        <div class="row">
+          <label class="grow">Environment <select id="env-type"></select></label>
+          <label>Episodes <input id="env-episodes" type="number" value="1" min="1" /></label>
+        </div>
+        <p class="hint" id="env-note"></p>
+        <div class="row">
+          <label class="grow">Task name (optional) <input id="env-task" placeholder="push_t" /></label>
+        </div>
+        <button class="primary" id="evaluate" data-i18n="eval_btn">Test skill in environment</button>
+      </section>
+
+      <section class="card scripts">
+        <div class="card-head">
+          <h2 data-i18n="sec_script">6. Code</h2>
+          <span class="pill" id="scripts-count">0 scripts</span>
+        </div>
+        <p class="hint" data-i18n="script_hint">Write Python, save it in the project and run it with the project environment. Output goes to the live log.</p>
+        <div class="row">
+          <label class="grow">File name <input id="script-name" value="my_robot_script" /></label>
+        </div>
+        <textarea id="script-code" rows="8">from lerobot.datasets.lerobot_dataset import LeRobotDataset
+
+ds = LeRobotDataset("demo_reach", root="datasets/demo_reach")
+print("frames:", len(ds))
+print("first action:", ds[0]["action"])
+</textarea>
+        <div class="row">
+          <button class="primary" id="script-run" data-i18n="script_btn">Run code</button>
+          <button class="ghost" id="script-clear">Clear</button>
+        </div>
+        <p class="hint" id="script-hint" data-i18n="script_safe">This runs real Python on your computer. Only run code you understand.</p>
+        <div class="list" id="script-list"></div>
       </section>
 
       <section class="card live">
         <div class="card-head">
-          <h2>Live run</h2>
-          <button class="ghost danger" id="stop" hidden>Stop</button>
+          <h2 data-i18n="sec_live">Live run</h2>
+          <button class="ghost danger" id="stop" hidden data-i18n="stop">Stop</button>
         </div>
         <div class="live-body" id="live-empty">
-          <p class="hint">No run yet. Record a dataset or start training.</p>
+          <p class="hint" data-i18n="no_run">No run yet. Record a dataset or start training.</p>
         </div>
         <div id="live-content" hidden>
           <div class="stats">
@@ -162,14 +232,14 @@
 
       <section class="card skills">
         <div class="card-head">
-          <h2>Skills (JRT memory)</h2>
+          <h2 data-i18n="sec_skills">Skills (JRT memory)</h2>
           <span class="pill" id="skills-count">0 skills</span>
         </div>
-        <p class="hint">Every finished training run is saved here with its policy folder, so you can run it again without training.</p>
+        <p class="hint" data-i18n="skills_hint">Every finished training run is saved here with its policy folder, so you can run it again without training.</p>
         <div class="list" id="skill-list"></div>
 
         <details class="fold" open>
-          <summary>Code for the selected skill</summary>
+          <summary data-i18n="code_title">Code for the selected skill</summary>
           <p class="hint" id="code-hint">Select a skill to see its commands and Python code.</p>
           <pre class="log short" id="code-deploy"></pre>
           <pre class="log short" id="code-load"></pre>
@@ -179,7 +249,7 @@
 
       <section class="card history">
         <div class="card-head">
-          <h2>History</h2>
+          <h2 data-i18n="sec_history">History</h2>
           <span class="pill" id="runs-count">0 runs</span>
         </div>
         <div class="list" id="run-list"></div>
@@ -187,7 +257,7 @@
     </main>
 
     <footer>
-      JRT is a thin web layer over the robot learning library.
+      JRT runs real robot code from the library in <code>lerobot/</code>.
       Training output lives in <code>runs/</code>.
     </footer>
 

@@ -6,7 +6,9 @@ const state = {
   policies: [],
   runs: [],
   skills: [],
+  scripts: [],
   robots: null,
+  envs: [],
   active: null,
   viewed: null,
   selectedSkill: "",
@@ -256,12 +258,15 @@ async function refresh() {
     state.datasets = data.datasets;
     state.runs = data.runs;
     state.skills = data.skills || [];
+    state.scripts = data.scripts || [];
+    renderScripts();
     state.active = data.active;
 
     renderChips();
     renderDatasets();
     renderRuns();
     renderSkills();
+    updateSetupCommands();
 
     if (!data.active && !state.viewed && data.runs.length) {
       state.viewed = data.runs[0].id;
@@ -386,13 +391,15 @@ function robotPayload() {
     teleop_port: $("teleop-port").value.trim(),
     repo_id: $("record-name").value.trim(),
     task: $("record-task").value.trim(),
-    episodes: Number($("record-episodes").value) || 5,
+    record_episodes: Number($("record-episodes").value) || 5,
     episode_time_s: Number($("record-time").value) || 30,
     reset_time_s: Number($("record-reset").value) || 15,
     fps: Number($("cam-fps").value) || 30,
     policy_path: skill ? skill.path : "",
     duration: Number($("run-duration").value) || 60,
     device: $("device-select").value,
+    env_type: $("env-type").value,
+    eval_episodes: Number($("env-episodes").value) || 1,
   };
 }
 
@@ -566,8 +573,173 @@ $("dataset-select").addEventListener("change", (event) => {
 $("policy-select").addEventListener("change", updatePolicyNote);
 window.addEventListener("resize", () => renderLive(state.active || null));
 
+// ------------------------------------------------------------- environment
+async function loadEnvs() {
+  try {
+    const data = await api("/api/envs");
+    state.envs = data.environments || [];
+    $("env-type").innerHTML = state.envs
+      .map((env) => `<option value="${esc(env.type)}">${esc(env.label)} — ${esc(env.type)}</option>`)
+      .join("");
+    updateEnvNote();
+    $("env-type").addEventListener("change", updateEnvNote);
+  } catch (error) {
+    $("env-note").textContent = `Could not read environments: ${error.message}`;
+  }
+}
+
+function updateEnvNote() {
+  const found = state.envs.find((env) => env.type === $("env-type").value);
+  $("env-note").textContent = found ? found.note : "";
+}
+
+$("evaluate").addEventListener("click", () => robotAction("/api/eval", "Starting the test"));
+
+// ------------------------------------------------------------------- setup
+function updateSetupCommands() {
+  const robot = $("robot-type").value || "so101_follower";
+  const port = $("robot-port").value.trim() || "COM5";
+  $("cmd-setup-motors").value = `lerobot-setup-motors --robot.type=${robot} --robot.port=${port}`;
+  $("cmd-find-port").value = "lerobot-find-port";
+}
+
+$("ports-refresh").addEventListener("click", loadRobots);
+$("robot-port").addEventListener("input", updateSetupCommands);
+$("robot-type").addEventListener("change", updateSetupCommands);
+
+$("teleoperate").addEventListener("click", () => robotAction("/api/robot/teleoperate", "Starting movement"));
+
+document.querySelectorAll("[data-copy]").forEach((button) => {
+  button.addEventListener("click", async () => {
+    const input = $(button.dataset.copy);
+    try {
+      await navigator.clipboard.writeText(input.value);
+      button.textContent = "Copied";
+      setTimeout(() => {
+        button.textContent = "Copy";
+      }, 1200);
+    } catch {
+      input.select();
+    }
+  });
+});
+
+// ----------------------------------------------------------------- scripts
+function renderScripts() {
+  const box = $("script-list");
+  const scripts = state.scripts || [];
+  $("scripts-count").textContent = `${scripts.length} script${scripts.length === 1 ? "" : "s"}`;
+  box.innerHTML = scripts.length
+    ? scripts
+        .map(
+          (script) => `
+      <div class="item">
+        <div>
+          <div class="name">${esc(script.name)}.py</div>
+          <div class="sub">${esc(script.path)}</div>
+        </div>
+        <span class="tag">${Math.max(1, Math.round(script.size / 1024))} KB</span>
+      </div>`
+        )
+        .join("")
+    : `<p class="hint">No saved script yet.</p>`;
+}
+
+$("script-run").addEventListener("click", async () => {
+  const name = $("script-name").value.trim() || "script";
+  const code = $("script-code").value;
+  if (!code.trim()) {
+    $("script-hint").textContent = "Write some Python code first.";
+    return;
+  }
+  $("script-hint").textContent = "Running...";
+  try {
+    const data = await post("/api/scripts/run", { name, code });
+    state.viewed = data.run.id;
+    $("script-hint").textContent = `Saved scripts/${name}.py and started it.`;
+  } catch (error) {
+    $("script-hint").textContent = error.message;
+  }
+});
+
+$("script-clear").addEventListener("click", () => {
+  $("script-code").value = "";
+});
+
+// -------------------------------------------------------------------- i18n
+const I18N = {
+  en: {},
+  hi: {
+    subtitle: "Browser se robot policy train karo. Record, train, run.",
+    sec_dataset: "1. Dataset",
+    sec_train: "2. Training",
+    sec_robot: "3. Robot",
+    sec_setup: "4. USB connect",
+    sec_env: "5. Environment",
+    sec_script: "6. Code",
+    sec_live: "Live run",
+    sec_skills: "Skills (JRT memory)",
+    sec_history: "History",
+    refresh: "Refresh",
+    copy: "Copy",
+    stop: "Stop",
+    demo_title: "Demo dataset banao (robot ki zaroorat nahi)",
+    demo_hint: "Asli dataset likhta hai: 2D arm red dot ko target tak le jata hai.",
+    demo_btn: "Demo dataset banao",
+    hf_title: "Hugging Face se dataset download karo",
+    hf_hint: "Dataset id daalo, jaise your-name/my-task.",
+    hf_btn: "Download karo",
+    train_btn: "Training shuru karo",
+    train_hint: "Training ka log, config aur checkpoint run folder me jata hai.",
+    calibrate_btn: "Robot calibrate karo",
+    calibrate_hint: "Calibration arm ko middle position par le jata hai, phir haath se ghumana hota hai.",
+    record_title: "Leader arm se demonstration record karo",
+    record_btn: "Recording shuru karo",
+    robot_hint: "Recording video aur joint data save karti hai. Naya run shuru karne se pehle purana roko.",
+    run_title: "Train ki hui skill robot par chalao",
+    run_btn: "Robot par chalao",
+    run_hint: "Robot khud chalega. Power switch paas rakho.",
+    setup_hint: "Arm ko USB me lagao. JRT port upar dikhata hai. Do setup step terminal me chalte hain, kyunki wo ek-ek motor plug karwate hain.",
+    move_title: "Robot ko haath se chalao",
+    move_hint: "Teleoperation: aap leader arm ghumao, follower copy karta hai. Rokne ke liye Stop dabao.",
+    teleop_btn: "Movement shuru karo (teleoperate)",
+    env_hint: "Asli arm par chalane se pehle skill ko simulation me test karo. Har environment ka apna package chahiye.",
+    eval_btn: "Environment me skill test karo",
+    script_hint: "Python likho, project me save karo, project environment se chalao. Output live log me aata hai.",
+    script_btn: "Code chalao",
+    script_safe: "Ye aapke computer par asli Python chalata hai. Sirf wahi code chalao jo aap samajhte ho.",
+    no_run: "Abhi koi run nahi. Dataset record karo ya training shuru karo.",
+    skills_hint: "Har finished training skill ban jati hai, policy folder ke saath. Dobara training ki zaroorat nahi.",
+    code_title: "Chuni hui skill ka code",
+  },
+};
+
+function currentLang() {
+  return localStorage.getItem("jrt-lang") || "en";
+}
+
+const EN_TEXT = {};
+
+function applyLang(lang) {
+  localStorage.setItem("jrt-lang", lang);
+  $("lang").value = lang;
+  document.documentElement.lang = lang === "hi" ? "hi" : "en";
+  document.querySelectorAll("[data-i18n]").forEach((node) => {
+    const key = node.dataset.i18n;
+    if (!(key in EN_TEXT)) EN_TEXT[key] = node.textContent;
+    node.textContent = lang === "hi" && I18N.hi[key] ? I18N.hi[key] : EN_TEXT[key];
+  });
+  document.querySelectorAll("[data-copy]").forEach((button) => {
+    button.textContent = "Copy";
+  });
+}
+
+$("lang").addEventListener("change", (event) => applyLang(event.target.value));
+
 // ------------------------------------------------------------------ boot
 loadPolicies();
 loadRobots();
+loadEnvs();
 refresh();
+setTimeout(() => applyLang(currentLang()), 300);
 setInterval(refresh, 1500);

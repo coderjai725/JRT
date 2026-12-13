@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LIBRARY_DIR = Path(os.environ.get("JRT_LIBRARY") or ROOT / "lerobot")
 DATASETS_DIR = ROOT / "datasets"
 RUNS_DIR = ROOT / "runs"
+SCRIPTS_DIR = ROOT / "scripts"
 PYTHON = sys.executable
 IS_WINDOWS = os.name == "nt"
 
@@ -185,6 +186,48 @@ def env_status(force: bool = False) -> dict:
     info["training_ready"] = bool(info["packages"]["engine"] and info["packages"]["accelerate"])
     _status_cache = info
     return info
+
+
+# ---------------------------------------------------------------------------
+# Simulation environments and scripts
+# ---------------------------------------------------------------------------
+
+ENVIRONMENTS = [
+    {"type": "pusht", "label": "Push-T", "note": "Small 2D pushing task. Fast to test on CPU."},
+    {"type": "aloha", "label": "ALOHA", "note": "Two-arm table task. Needs the aloha extra."},
+    {"type": "libero", "label": "LIBERO", "note": "Language-conditioned manipulation benchmark."},
+    {"type": "metaworld", "label": "MetaWorld", "note": "Many short manipulation tasks."},
+    {"type": "gym_manipulator", "label": "Gym Manipulator", "note": "Simple arm tasks built into gymnasium."},
+    {"type": "robocerebra", "label": "RoboCerebra", "note": "Long-horizon manipulation benchmark."},
+    {"type": "libero_plus", "label": "LIBERO Plus", "note": "Harder LIBERO variant."},
+    {"type": "robocasa", "label": "RoboCasa", "note": "Kitchen scenes. Heavy install."},
+    {"type": "robotwin", "label": "RoboTwin", "note": "Bimanual simulated tasks."},
+    {"type": "robolab", "label": "RoboLab", "note": "RoboLab benchmark."},
+    {"type": "robomme", "label": "RoboMME", "note": "Memory benchmark for manipulation."},
+    {"type": "vlabench", "label": "VLABench", "note": "Vision-language-action benchmark."},
+    {"type": "unitree_g1_mujoco", "label": "Unitree G1 (MuJoCo)", "note": "Humanoid in MuJoCo."},
+    {"type": "isaaclab_arena", "label": "IsaacLab Arena", "note": "Needs an NVIDIA GPU."},
+    {"type": "envhub", "label": "EnvHub", "note": "Load an environment from the Hugging Face Hub."},
+]
+
+
+def environments() -> list[dict]:
+    return list(ENVIRONMENTS)
+
+
+def list_scripts() -> list[dict]:
+    items = []
+    if SCRIPTS_DIR.is_dir():
+        for path in sorted(SCRIPTS_DIR.glob("*.py")):
+            items.append(
+                {
+                    "name": path.stem,
+                    "path": str(path),
+                    "size": path.stat().st_size,
+                    "modified": path.stat().st_mtime,
+                }
+            )
+    return items
 
 
 # ---------------------------------------------------------------------------
@@ -774,6 +817,78 @@ class RunManager:
         return run
 
     # -- robot commands --------------------------------------------------
+    def start_teleoperate(self, cfg: dict) -> Run:
+        robot_args = self._robot_args(cfg)
+        teleop_type = str(cfg.get("teleop_type") or "").strip()
+        teleop_port = str(cfg.get("teleop_port") or "").strip()
+        if not teleop_type or not teleop_port:
+            raise ValueError("Set the leader arm type and port.")
+        fps = int(cfg.get("fps") or 60)
+        cmd = [
+            PYTHON,
+            "-u",
+            "-m",
+            "lerobot.scripts.lerobot_teleoperate",
+            *robot_args,
+            f"--teleop.type={teleop_type}",
+            f"--teleop.port={teleop_port}",
+            f"--teleop.id={str(cfg.get('teleop_id') or 'jrt_leader')}",
+            f"--fps={fps}",
+        ]
+        run = Run(self._new_id("teleoperate"), "robot", f"move {cfg.get('robot_type')} by hand", {
+            "command": cmd,
+            "robot_type": cfg.get("robot_type"),
+            "port": cfg.get("port"),
+        })
+        return self._spawn(run, cmd)
+
+    def start_eval(self, cfg: dict) -> Run:
+        policy_path = str(cfg.get("policy_path") or "").strip()
+        env_type = str(cfg.get("env_type") or "").strip()
+        if not policy_path:
+            raise ValueError("Pick a trained skill first.")
+        if not Path(policy_path).exists():
+            raise ValueError(f"Policy folder not found: {policy_path}")
+        if not env_type:
+            raise ValueError("Pick a simulation environment.")
+        episodes = max(1, int(cfg.get("eval_episodes") or cfg.get("episodes") or 1))
+        task = str(cfg.get("task") or "").strip()
+        cmd = [
+            PYTHON,
+            "-u",
+            "-m",
+            "lerobot.scripts.lerobot_eval",
+            f"--policy.path={policy_path}",
+            f"--policy.device={str(cfg.get('device') or 'cpu')}",
+            f"--env.type={env_type}",
+            f"--eval.n_episodes={episodes}",
+        ]
+        if task:
+            cmd.append(f"--env.task={task}")
+        run = Run(self._new_id(f"eval-{env_type}"), "env", f"test skill in {env_type}", {
+            "command": cmd,
+            "policy_path": policy_path,
+            "env_type": env_type,
+            "episodes": episodes,
+        })
+        return self._spawn(run, cmd)
+
+    # -- python scripts ---------------------------------------------------
+    def start_script(self, name: str, code: str) -> Run:
+        name = re.sub(r"[^a-zA-Z0-9_\-]", "_", str(name or "script")).strip("_") or "script"
+        if not code.strip():
+            raise ValueError("Write some Python code first.")
+        SCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
+        path = SCRIPTS_DIR / f"{name}.py"
+        path.write_text(code, encoding="utf-8")
+        cmd = [PYTHON, "-u", str(path)]
+        run = Run(self._new_id(f"script-{name}"), "script", f"script {name}.py", {
+            "command": cmd,
+            "path": str(path),
+        })
+        return self._spawn(run, cmd)
+
+    # -- robot commands --------------------------------------------------
     def _robot_args(self, cfg: dict) -> list[str]:
         robot_type = str(cfg.get("robot_type") or "").strip()
         port = str(cfg.get("port") or "").strip()
@@ -824,7 +939,7 @@ class RunManager:
         if not teleop_type or not teleop_port:
             raise ValueError("Set the leader arm type and port. Recording needs a leader arm.")
 
-        episodes = max(1, int(cfg.get("episodes") or 5))
+        episodes = max(1, int(cfg.get("record_episodes") or cfg.get("episodes") or 5))
         episode_time = float(cfg.get("episode_time_s") or 30)
         reset_time = float(cfg.get("reset_time_s") or 15)
         fps = int(cfg.get("fps") or 30)

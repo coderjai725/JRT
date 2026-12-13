@@ -17,7 +17,11 @@ JRT does not re-implement robot learning. It drives the real training library an
 - **Calibrate** the arm and the leader arm.
 - **Record demonstrations**: robot moves by the leader arm, JRT saves video, state and actions.
 - **Train** a policy with steps, batch size and save frequency. Live loss chart, live log, stop button.
+- **USB setup**: port list, the two motor setup commands, and a teleoperate button to move the arm by hand.
 - **Run a skill on the robot**: pick a saved skill, set the seconds, press run.
+- **Environments**: list of 15 simulation environments, and a test run of a skill inside one.
+- **Code**: write Python in the app, save it to `scripts/` and run it with the project environment. Output streams to the live log.
+- **Language**: switch the interface between English and Hinglish.
 - **Skills memory**: every finished training run becomes a skill in `skills.json`, with its policy folder.
 - **Code**: each skill shows a ready command, a Python load snippet and a dataset snippet.
 
@@ -81,6 +85,8 @@ Safety: the arm moves on its own in step 6. Keep the power switch in reach and t
 | GET | `/api/policies` | Policy types registered by the library |
 | GET | `/api/robots` | Robot types, leader types, serial ports, driver errors |
 | GET | `/api/skills` | Saved skills |
+| GET | `/api/envs` | Simulation environments |
+| GET | `/api/scripts` | Saved Python scripts |
 | GET | `/api/code?skill=<id>` | Deploy command and Python code for a skill |
 | GET | `/api/datasets` | Local datasets |
 | GET | `/api/runs` | Run history |
@@ -91,6 +97,9 @@ Safety: the arm moves on its own in step 6. Keep the power switch in reach and t
 | POST | `/api/robot/calibrate` | Calibrate the arm |
 | POST | `/api/robot/record` | Record demonstrations |
 | POST | `/api/robot/run` | Run a skill on the robot |
+| POST | `/api/robot/teleoperate` | Move the robot with the leader arm |
+| POST | `/api/eval` | Test a skill in a simulation environment |
+| POST | `/api/scripts/run` | Save and run a Python script |
 | POST | `/api/runs/<id>/stop` | Stop a run |
 | POST | `/api/skills/rename` | Rename a skill |
 | POST | `/api/skills/delete` | Remove a skill from the list (files stay) |
@@ -107,6 +116,7 @@ jrt/static/            single page UI
 datasets/              local datasets (git ignored)
 runs/                  logs, configs, checkpoints (git ignored)
 skills.json            skill memory (git ignored)
+scripts/               your Python scripts (git ignored)
 lerobot/               training library (git ignored)
 ```
 
