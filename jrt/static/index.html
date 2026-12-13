@@ -12,7 +12,7 @@
         <div class="logo">JRT</div>
         <div>
           <h1>JRT</h1>
-          <p>Train robot policies from your browser.</p>
+          <p>Train robot policies from your browser. Record, train, run.</p>
         </div>
       </div>
       <div class="chips" id="chips"></div>
@@ -41,7 +41,7 @@
 
         <details class="fold">
           <summary>Download a dataset from Hugging Face</summary>
-          <p class="hint">Type a dataset id from the Hugging Face Hub, for example <code>your-name/my-task</code>. JRT downloads it to your local cache.</p>
+          <p class="hint">Type a dataset id from the Hugging Face Hub, for example <code>your-name/my-task</code>.</p>
           <div class="row">
             <label class="grow">Dataset id <input id="hf-id" placeholder="your-name/my-task" /></label>
           </div>
@@ -82,13 +82,71 @@
         <p class="hint" id="train-hint">Training writes its log, config and checkpoints to the run folder.</p>
       </section>
 
+      <section class="card robot">
+        <div class="card-head">
+          <h2>3. Robot</h2>
+          <span class="pill" id="port-pill">no port found</span>
+        </div>
+
+        <div class="row">
+          <label class="grow">Robot type <select id="robot-type"></select></label>
+          <label>Robot id <input id="robot-id" value="jrt_arm" /></label>
+        </div>
+        <div class="row">
+          <label class="grow">Port
+            <input id="robot-port" list="port-list" placeholder="COM5" />
+            <datalist id="port-list"></datalist>
+          </label>
+          <label>Camera fps <input id="cam-fps" type="number" value="30" min="1" max="60" /></label>
+        </div>
+        <details class="fold">
+          <summary>Cameras (optional)</summary>
+          <p class="hint">One line of JSON. Example for one USB camera:
+            <code>{"front": {"type": "opencv", "index_or_path": 0, "width": 640, "height": 480, "fps": 30}}</code>
+          </p>
+          <textarea id="robot-cameras" rows="3" placeholder='{"front": {"type": "opencv", "index_or_path": 0, "width": 640, "height": 480, "fps": 30}}'></textarea>
+        </details>
+
+        <button class="secondary" id="calibrate">Calibrate robot</button>
+        <p class="hint">Calibration moves the arm to its middle position and asks you to move it by hand. Run it once per arm.</p>
+
+        <div class="divider"></div>
+        <h3>Record demonstrations with the leader arm</h3>
+        <div class="row">
+          <label class="grow">Leader type <select id="teleop-type"></select></label>
+          <label class="grow">Leader port <input id="teleop-port" list="port-list" placeholder="COM4" /></label>
+        </div>
+        <div class="row">
+          <label class="grow">Dataset name <input id="record-name" placeholder="your-name/pick-cup" /></label>
+        </div>
+        <div class="row">
+          <label class="grow">Task <input id="record-task" placeholder="pick the cup and put it in the box" /></label>
+        </div>
+        <div class="row">
+          <label>Episodes <input id="record-episodes" type="number" value="5" min="1" /></label>
+          <label>Episode seconds <input id="record-time" type="number" value="30" min="1" /></label>
+          <label>Reset seconds <input id="record-reset" type="number" value="15" min="1" /></label>
+        </div>
+        <button class="primary" id="record">Start recording</button>
+        <p class="hint" id="robot-hint">Recording saves video and joint data. Stop any run before you start a new one.</p>
+
+        <div class="divider"></div>
+        <h3>Run a trained skill on the robot</h3>
+        <div class="row">
+          <label class="grow">Skill <select id="skill-run-select"></select></label>
+          <label>Seconds <input id="run-duration" type="number" value="60" min="1" /></label>
+        </div>
+        <button class="primary" id="run-skill">Run on robot</button>
+        <p class="hint" id="run-hint">The robot moves on its own. Keep the power switch within reach and the area clear.</p>
+      </section>
+
       <section class="card live">
         <div class="card-head">
           <h2>Live run</h2>
           <button class="ghost danger" id="stop" hidden>Stop</button>
         </div>
         <div class="live-body" id="live-empty">
-          <p class="hint">No run yet. Start one, or make a demo dataset first.</p>
+          <p class="hint">No run yet. Record a dataset or start training.</p>
         </div>
         <div id="live-content" hidden>
           <div class="stats">
@@ -100,6 +158,23 @@
           <canvas id="chart" height="130"></canvas>
           <pre class="log" id="live-log"></pre>
         </div>
+      </section>
+
+      <section class="card skills">
+        <div class="card-head">
+          <h2>Skills (JRT memory)</h2>
+          <span class="pill" id="skills-count">0 skills</span>
+        </div>
+        <p class="hint">Every finished training run is saved here with its policy folder, so you can run it again without training.</p>
+        <div class="list" id="skill-list"></div>
+
+        <details class="fold" open>
+          <summary>Code for the selected skill</summary>
+          <p class="hint" id="code-hint">Select a skill to see its commands and Python code.</p>
+          <pre class="log short" id="code-deploy"></pre>
+          <pre class="log short" id="code-load"></pre>
+          <pre class="log short" id="code-data"></pre>
+        </details>
       </section>
 
       <section class="card history">

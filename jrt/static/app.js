@@ -5,8 +5,12 @@ const state = {
   datasets: [],
   policies: [],
   runs: [],
+  skills: [],
+  robots: null,
   active: null,
   viewed: null,
+  selectedSkill: "",
+  skillsSignature: "",
   selectedDataset: "",
   selectedPolicy: "",
   busy: false,
@@ -251,11 +255,13 @@ async function refresh() {
     state.env = data.env;
     state.datasets = data.datasets;
     state.runs = data.runs;
+    state.skills = data.skills || [];
     state.active = data.active;
 
     renderChips();
     renderDatasets();
     renderRuns();
+    renderSkills();
 
     if (!data.active && !state.viewed && data.runs.length) {
       state.viewed = data.runs[0].id;
@@ -368,6 +374,191 @@ $("hf-download").addEventListener("click", async () => {
   }
 });
 
+// ------------------------------------------------------------------ robot
+function robotPayload() {
+  const skill = state.skills.find((item) => item.id === state.selectedSkill);
+  return {
+    robot_type: $("robot-type").value,
+    port: $("robot-port").value.trim(),
+    robot_id: $("robot-id").value.trim(),
+    cameras: $("robot-cameras").value.trim() || null,
+    teleop_type: $("teleop-type").value,
+    teleop_port: $("teleop-port").value.trim(),
+    repo_id: $("record-name").value.trim(),
+    task: $("record-task").value.trim(),
+    episodes: Number($("record-episodes").value) || 5,
+    episode_time_s: Number($("record-time").value) || 30,
+    reset_time_s: Number($("record-reset").value) || 15,
+    fps: Number($("cam-fps").value) || 30,
+    policy_path: skill ? skill.path : "",
+    duration: Number($("run-duration").value) || 60,
+    device: $("device-select").value,
+  };
+}
+
+function setRobotHint(message) {
+  $("robot-hint").textContent = message;
+}
+
+async function robotAction(path, label) {
+  $("robot-hint").textContent = `${label}...`;
+  $("run-hint").textContent = "The robot moves on its own. Keep the power switch within reach.";
+  try {
+    const data = await post(path, robotPayload());
+    state.viewed = data.run.id;
+  } catch (error) {
+    setRobotHint(error.message);
+    $("run-hint").textContent = error.message;
+  }
+}
+
+async function loadRobots() {
+  try {
+    const data = await api("/api/robots");
+    state.robots = data;
+    const robotSelect = $("robot-type");
+    const teleopSelect = $("teleop-type");
+    robotSelect.innerHTML = data.robots
+      .map((r) => `<option value="${esc(r.type)}">${esc(r.label)} — ${esc(r.type)}</option>`)
+      .join("");
+
+    const teleops = data.teleoperators.length ? data.teleoperators : ["so101_leader", "so100_leader", "koch_leader"];
+    teleopSelect.innerHTML = teleops.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+
+    const preferred = data.robots.find((r) => r.type === "so101_follower") || data.robots[0];
+    if (preferred && !robotSelect.dataset.touched) robotSelect.value = preferred.type;
+    const applyTeleop = () => {
+      const found = data.robots.find((r) => r.type === robotSelect.value);
+      if (found && found.teleop && [...teleopSelect.options].some((o) => o.value === found.teleop)) {
+        teleopSelect.value = found.teleop;
+      }
+    };
+    if (!robotSelect.dataset.wired) {
+      robotSelect.dataset.wired = "1";
+      robotSelect.addEventListener("change", () => {
+        robotSelect.dataset.touched = "1";
+        applyTeleop();
+      });
+    }
+    applyTeleop();
+
+    const datalist = $("port-list");
+    datalist.innerHTML = data.ports
+      .map((p) => `<option value="${esc(p.device)}">${esc(p.description)}</option>`)
+      .join("");
+    $("port-pill").textContent = data.ports.length ? `${data.ports.length} port${data.ports.length === 1 ? "" : "s"}` : "no port found";
+    if (data.ports.length && !$("robot-port").value) $("robot-port").value = data.ports[0].device;
+    if (data.errors && data.errors.length) {
+      setRobotHint(`Robot driver problem on this computer: ${data.errors[0]}`);
+    }
+  } catch (error) {
+    setRobotHint(`Could not read the robot list: ${error.message}`);
+  }
+}
+
+// ----------------------------------------------------------------- skills
+function renderSkills() {
+  const box = $("skill-list");
+  const select = $("skill-run-select");
+  const skills = state.skills || [];
+  $("skills-count").textContent = `${skills.length} skill${skills.length === 1 ? "" : "s"}`;
+  const signature = skills.map((skill) => `${skill.id}:${skill.name}:${skill.exists}`).join("|");
+  if (signature === state.skillsSignature) {
+    if (state.selectedSkill) select.value = state.selectedSkill;
+    return;
+  }
+  state.skillsSignature = signature;
+
+  if (!skills.length) {
+    box.innerHTML = `<p class="hint">No skill yet. Train a policy and its checkpoint lands here.</p>`;
+  } else {
+    box.innerHTML = skills
+      .map(
+        (skill) => `
+      <div class="item ${skill.id === state.selectedSkill ? "active" : ""}">
+        <div>
+          <div class="name">${esc(skill.name)}</div>
+          <div class="sub">${esc(skill.policy || "")} · ${skill.steps || 0} steps · loss ${fmtNum(skill.loss)}</div>
+          <div class="sub">${esc(skill.path)}${skill.exists ? "" : " (missing)"}</div>
+        </div>
+        <div class="skill-actions">
+          <button data-skill-use="${esc(skill.id)}">Use</button>
+          <button data-skill-rename="${esc(skill.id)}">Rename</button>
+          <button data-skill-delete="${esc(skill.id)}">Delete</button>
+        </div>
+      </div>`
+      )
+      .join("");
+  }
+
+  const previous = state.selectedSkill;
+  select.innerHTML = skills
+    .map((skill) => `<option value="${esc(skill.id)}">${esc(skill.name)}</option>`)
+    .join("");
+  if (previous && skills.some((skill) => skill.id === previous)) select.value = previous;
+  else if (skills.length) select.value = skills[0].id;
+
+  if (!state.selectedSkill && skills.length) loadCode(skills[0].id);
+}
+
+async function loadCode(skillId) {
+  const skill = state.skills.find((item) => item.id === skillId);
+  state.selectedSkill = skillId;
+  const dataset = (state.datasets || []).find((ds) => ds.repo_id === (skill && skill.repo_id));
+  try {
+    const data = await api(
+      `/api/code?skill=${encodeURIComponent(skillId)}${dataset ? `&root=${encodeURIComponent(dataset.root)}` : ""}`
+    );
+    $("code-deploy").textContent = data.code.deploy;
+    $("code-load").textContent = data.code.load;
+    $("code-data").textContent = data.code.data;
+    $("code-hint").textContent = skill ? `Skill: ${skill.name}` : "Select a skill.";
+  } catch (error) {
+    $("code-hint").textContent = `Could not build the code: ${error.message}`;
+  }
+}
+
+$("skill-list").addEventListener("click", async (event) => {
+  const use = event.target.dataset.skillUse;
+  const rename = event.target.dataset.skillRename;
+  const del = event.target.dataset.skillDelete;
+  if (use) {
+    $("skill-run-select").value = use;
+    await loadCode(use);
+    renderSkills();
+    $("run-hint").textContent = "Skill selected. Fill the robot port, then run it.";
+    return;
+  }
+  if (rename) {
+    const skill = state.skills.find((item) => item.id === rename);
+    const name = prompt("Skill name", skill ? skill.name : "");
+    if (!name) return;
+    try {
+      await post("/api/skills/rename", { id: rename, name });
+      await refresh();
+    } catch (error) {
+      $("run-hint").textContent = error.message;
+    }
+    return;
+  }
+  if (del) {
+    if (!confirm("Remove this skill from the list? The files stay on disk.")) return;
+    try {
+      await post("/api/skills/delete", { id: del });
+      state.selectedSkill = "";
+      await refresh();
+    } catch (error) {
+      $("run-hint").textContent = error.message;
+    }
+  }
+});
+
+$("skill-run-select").addEventListener("change", (event) => loadCode(event.target.value));
+
+$("calibrate").addEventListener("click", () => robotAction("/api/robot/calibrate", "Starting calibration"));
+$("record").addEventListener("click", () => robotAction("/api/robot/record", "Starting recording"));
+$("run-skill").addEventListener("click", () => robotAction("/api/robot/run", "Starting the skill"));
+
 $("refresh").addEventListener("click", refresh);
 $("dataset-select").addEventListener("change", (event) => {
   state.selectedDataset = event.target.value;
@@ -377,5 +568,6 @@ window.addEventListener("resize", () => renderLive(state.active || null));
 
 // ------------------------------------------------------------------ boot
 loadPolicies();
+loadRobots();
 refresh();
 setInterval(refresh, 1500);

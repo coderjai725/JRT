@@ -8,9 +8,9 @@ import sys
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
-from . import core
+from . import core, robot
 
 STATIC = Path(__file__).resolve().parent / "static"
 CONTENT_TYPES = {
@@ -84,6 +84,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "datasets": core.list_datasets()})
             if path == "/api/runs":
                 return self._json({"ok": True, "runs": MANAGER.list()})
+            if path == "/api/robots":
+                return self._json({"ok": True, **robot.robot_catalog()})
+            if path == "/api/skills":
+                return self._json({"ok": True, "skills": robot.list_skills()})
+            if path == "/api/code":
+                query = parse_qs(urlparse(self.path).query)
+                skill_id = (query.get("skill") or [""])[0]
+                dataset_root = (query.get("root") or [""])[0] or None
+                skill = robot.get_skill(skill_id) if skill_id else None
+                return self._json({"ok": True, "code": robot.code_snippet(skill, dataset_root)})
             if path.startswith("/api/runs/"):
                 run_id = path.split("/")[3]
                 run = MANAGER.get(run_id)
@@ -119,6 +129,25 @@ class Handler(BaseHTTPRequestHandler):
                     return self._error("Run not found.", 404)
                 stopped = MANAGER.stop(run_id)
                 return self._json({"ok": True, "stopped": stopped})
+            if path in {"/api/robot/calibrate", "/api/robot/record", "/api/robot/run"}:
+                body = self._read_json()
+                if MANAGER.active() is not None:
+                    raise ValueError("Another run is active. Stop it first.")
+                if path.endswith("calibrate"):
+                    run = MANAGER.start_calibrate(body)
+                elif path.endswith("record"):
+                    run = MANAGER.start_record(body)
+                else:
+                    run = MANAGER.start_rollout(body)
+                return self._json({"ok": True, "run": run.snapshot()})
+            if path == "/api/skills/rename":
+                body = self._read_json()
+                skill = robot.rename_skill(str(body.get("id") or ""), str(body.get("name") or ""))
+                return self._json({"ok": True, "skill": skill})
+            if path == "/api/skills/delete":
+                body = self._read_json()
+                robot.delete_skill(str(body.get("id") or ""))
+                return self._json({"ok": True})
             return self._error("Not found.", 404)
         except Exception as exc:
             traceback.print_exc()
@@ -142,6 +171,7 @@ class Handler(BaseHTTPRequestHandler):
             "ok": True,
             "env": core.env_status(),
             "datasets": local,
+            "skills": robot.list_skills(),
             "runs": MANAGER.list(),
             "active": active.snapshot() if active else None,
             "datasets_dir": str(core.DATASETS_DIR),

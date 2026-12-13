@@ -22,6 +22,8 @@ from collections import deque
 from datetime import datetime
 from pathlib import Path
 
+from .robot import add_skill
+
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARY_DIR = Path(os.environ.get("JRT_LIBRARY") or ROOT / "lerobot")
 DATASETS_DIR = ROOT / "datasets"
@@ -456,8 +458,12 @@ class Run:
                 continue
             with self._lock:
                 self.tail.append(line)
-                self._fh.write(line + "\n")
-                self._fh.flush()
+                try:
+                    if not self._fh.closed:
+                        self._fh.write(line + "\n")
+                        self._fh.flush()
+                except ValueError:
+                    pass
                 self._parse(line)
 
     def _parse(self, line: str) -> None:
@@ -710,9 +716,17 @@ class RunManager:
             "command": cmd,
             "output_dir": str(out_dir),
         })
+        if run.meta.get("root") and not Path(str(run.meta["root"])).is_dir():
+            raise ValueError(f"Dataset folder not found: {run.meta['root']}")
+        run.meta["cmd"] = cmd
+        return self._spawn(run, cmd, on_done=self._register_skill)
+
+    # -- process jobs ----------------------------------------------------
+    def _spawn(self, run: Run, cmd: list[str], on_done=None) -> Run:
         self._register(run)
-        run.write("[jrt] starting training")
+        run.write("[jrt] starting")
         run.write("$ " + subprocess.list2cmdline(cmd))
+        run.write("")
 
         kwargs: dict = {
             "cwd": str(ROOT),
@@ -727,7 +741,13 @@ class RunManager:
         if IS_WINDOWS:
             kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
 
-        proc = subprocess.Popen(cmd, **kwargs)
+        try:
+            proc = subprocess.Popen(cmd, **kwargs)
+        except Exception as exc:
+            run.write(f"[jrt] could not start the process: {exc}")
+            run.finish("failed")
+            raise
+
         run._proc = proc
         run.status = "running"
         run._save_meta()
@@ -737,16 +757,171 @@ class RunManager:
             for line in proc.stdout:
                 run.write(line)
             code = proc.wait()
-            run.write(f"[jrt] training exited with code {code}")
+            run.write(f"[jrt] process exited with code {code}")
             if run.status == "stopped" or run._cancel.is_set():
                 run.finish("stopped", code)
             elif code == 0:
                 run.finish("done", code)
+                if on_done:
+                    try:
+                        on_done(run)
+                    except Exception as exc:
+                        run.write(f"[jrt] post step failed: {exc}")
             else:
                 run.finish("failed", code)
 
         threading.Thread(target=reader, name=f"reader-{run.id}", daemon=True).start()
         return run
+
+    # -- robot commands --------------------------------------------------
+    def _robot_args(self, cfg: dict) -> list[str]:
+        robot_type = str(cfg.get("robot_type") or "").strip()
+        port = str(cfg.get("port") or "").strip()
+        if not robot_type:
+            raise ValueError("Pick a robot type.")
+        if not port:
+            raise ValueError("Set the serial port of the robot, for example COM5.")
+        args = [f"--robot.type={robot_type}", f"--robot.port={port}"]
+        robot_id = str(cfg.get("robot_id") or "jrt_arm").strip()
+        args.append(f"--robot.id={robot_id}")
+        cameras = cfg.get("cameras")
+        if cameras:
+            if isinstance(cameras, str):
+                cameras = cameras.strip()
+            else:
+                cameras = json.dumps(cameras)
+            if cameras:
+                json.loads(cameras)  # fail early on bad JSON
+                args.append(f"--robot.cameras={cameras}")
+        return args
+
+    def start_calibrate(self, cfg: dict) -> Run:
+        robot_args = self._robot_args(cfg)
+        cmd = [PYTHON, "-u", "-m", "lerobot.scripts.lerobot_calibrate", *robot_args]
+        run = Run(self._new_id("calibrate"), "robot", f"calibrate {cfg.get('robot_type')}", {
+            "command": cmd,
+            "robot_type": cfg.get("robot_type"),
+            "port": cfg.get("port"),
+        })
+        return self._spawn(run, cmd)
+
+    def start_record(self, cfg: dict) -> Run:
+        robot_args = self._robot_args(cfg)
+        repo_id = str(cfg.get("repo_id") or "").strip()
+        task = str(cfg.get("task") or "").strip()
+        if not repo_id or "/" not in repo_id:
+            raise ValueError("Dataset name must look like your-name/my-task.")
+        if not task:
+            raise ValueError("Describe the task, for example: pick the cup and put it in the box.")
+
+        name = repo_id.split("/")[-1]
+        root = DATASETS_DIR / name
+        if root.exists():
+            raise ValueError(f"Dataset folder already exists: {root}")
+
+        teleop_type = str(cfg.get("teleop_type") or "").strip()
+        teleop_port = str(cfg.get("teleop_port") or "").strip()
+        if not teleop_type or not teleop_port:
+            raise ValueError("Set the leader arm type and port. Recording needs a leader arm.")
+
+        episodes = max(1, int(cfg.get("episodes") or 5))
+        episode_time = float(cfg.get("episode_time_s") or 30)
+        reset_time = float(cfg.get("reset_time_s") or 15)
+        fps = int(cfg.get("fps") or 30)
+
+        cmd = [
+            PYTHON,
+            "-u",
+            "-m",
+            "lerobot.scripts.lerobot_record",
+            *robot_args,
+            f"--teleop.type={teleop_type}",
+            f"--teleop.port={teleop_port}",
+            f"--teleop.id={str(cfg.get('teleop_id') or 'jrt_leader')}",
+            f"--dataset.repo_id={repo_id}",
+            f"--dataset.single_task={task}",
+            f"--dataset.root={root}",
+            "--dataset.no_stamp=true",
+            f"--dataset.num_episodes={episodes}",
+            f"--dataset.episode_time_s={episode_time}",
+            f"--dataset.reset_time_s={reset_time}",
+            f"--dataset.fps={fps}",
+            "--dataset.push_to_hub=false",
+            "--dataset.video=true",
+        ]
+        run = Run(self._new_id(f"record-{name}"), "robot", f"record {repo_id}", {
+            "command": cmd,
+            "repo_id": repo_id,
+            "root": str(root),
+            "episodes": episodes,
+            "task": task,
+            "robot_type": cfg.get("robot_type"),
+            "port": cfg.get("port"),
+        })
+        return self._spawn(run, cmd)
+
+    def start_rollout(self, cfg: dict) -> Run:
+        policy_path = str(cfg.get("policy_path") or "").strip()
+        if not policy_path:
+            raise ValueError("Pick a trained skill first.")
+        if not Path(policy_path).exists():
+            raise ValueError(f"Policy folder not found: {policy_path}")
+        robot_args = self._robot_args(cfg)
+        duration = float(cfg.get("duration") or 60)
+        fps = int(cfg.get("fps") or 30)
+        device = str(cfg.get("device") or "cpu")
+
+        cmd = [
+            PYTHON,
+            "-u",
+            "-m",
+            "lerobot.scripts.lerobot_rollout",
+            f"--policy.path={policy_path}",
+            f"--policy.device={device}",
+            *robot_args,
+            f"--duration={duration}",
+            f"--fps={fps}",
+            "--display_data=false",
+        ]
+        task = str(cfg.get("task") or "").strip()
+        if task:
+            cmd.append(f"--task={task}")
+
+        run = Run(self._new_id("run-skill"), "robot", f"run skill on {cfg.get('robot_type')}", {
+            "command": cmd,
+            "policy_path": policy_path,
+            "duration": duration,
+            "robot_type": cfg.get("robot_type"),
+            "port": cfg.get("port"),
+        })
+        return self._spawn(run, cmd)
+
+    def _register_skill(self, run: Run) -> None:
+        """Store a finished training run as a skill in the local skill library."""
+        out = run.output_dir
+        if not out:
+            return
+        checkpoints = Path(out) / "checkpoints"
+        if not checkpoints.is_dir():
+            return
+        steps = [p for p in checkpoints.iterdir() if p.is_dir() and p.name.isdigit()]
+        if not steps:
+            return
+        latest = max(steps, key=lambda p: int(p.name))
+        policy_dir = latest / "pretrained_model"
+        path = policy_dir if policy_dir.is_dir() else latest
+        add_skill(
+            {
+                "name": str(run.meta.get("policy") or "skill").upper() + " · " + Path(str(run.meta.get("repo_id"))).name,
+                "path": str(path),
+                "policy": run.meta.get("policy"),
+                "repo_id": run.meta.get("repo_id"),
+                "steps": run.meta.get("steps"),
+                "loss": run.loss,
+                "run_id": run.id,
+            }
+        )
+        run.write(f"[jrt] skill saved: {path}")
 
     def stop(self, run_id: str) -> bool:
         run = self.runs.get(run_id)

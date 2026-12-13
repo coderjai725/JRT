@@ -1,38 +1,46 @@
 # JRT
 
-A web control room for robot learning. Train a robot policy from your browser, with no command line.
+A web control room for a real robot arm. Record demonstrations, train a policy, then run that trained skill on the robot. All from the browser.
 
 JRT does not re-implement robot learning. It drives the real training library and the real dataset format:
 
-- writes real dataset folders that the trainer can read,
+- records real datasets from the robot and the leader arm,
 - starts real training runs and reads their logs,
-- saves checkpoints you can use on a robot.
+- saves every finished policy as a named skill you can run again,
+- shows the exact command and Python code for each skill.
 
 ## What you can do
 
-- **See the environment**: library version, torch version, GPU or CPU, training packages.
-- **Make a demo dataset** without a robot: a 2D arm moves a red dot to a green target. 8 episodes, 320 frames, 96x96 images.
-- **Download a dataset** from the Hugging Face Hub, for example `your-name/my-task`.
-- **Pick a policy**: ACT, Diffusion, VQ-BeT, SmolVLA, Pi0 and every other policy type that your installed version registers.
-- **Train** with steps, batch size and save frequency. Live loss chart, live log, stop button.
-- **Keep history**: every run gets a folder in `runs/` with the log, config and checkpoints.
+- **See the environment**: library version, torch version, GPU or CPU, training packages, serial ports.
+- **Make a demo dataset** without a robot: a 2D arm moves a red dot to a green target.
+- **Download a dataset** from the Hugging Face Hub.
+- **Calibrate** the arm and the leader arm.
+- **Record demonstrations**: robot moves by the leader arm, JRT saves video, state and actions.
+- **Train** a policy with steps, batch size and save frequency. Live loss chart, live log, stop button.
+- **Run a skill on the robot**: pick a saved skill, set the seconds, press run.
+- **Skills memory**: every finished training run becomes a skill in `skills.json`, with its policy folder.
+- **Code**: each skill shows a ready command, a Python load snippet and a dataset snippet.
 
 ## Requirements
 
 - Python 3.12 or newer
-- The training library (LeRobot, Apache-2.0) in `lerobot/` next to `run.py`
-- The library installed with its training extras
+- The training library (LeRobot, Apache-2.0) in `lerobot/` next to `run.py`, installed with extras
+- For a real SO-101: two arms (follower and leader), two USB cables, a camera (optional but recommended)
 
 ## Setup
 
 ```bash
 git clone https://github.com/huggingface/lerobot.git lerobot
 cd lerobot
-pip install -e ".[training]"
+pip install -e ".[training,core_scripts,feetech]"
 cd ..
 ```
 
-The `[dataset]` extra is enough to read datasets. `[training]` adds `accelerate` and `trackio`, which the trainer needs.
+| Extra | Gives you |
+| --- | --- |
+| `training` | `accelerate`, `trackio`, the trainer |
+| `core_scripts` | `pyserial`, `pynput`, `rerun`, record and calibrate scripts |
+| `feetech` | motor driver for SO-100 / SO-101 arms |
 
 Use another folder name for the library? Set `JRT_LIBRARY` to its path.
 
@@ -46,64 +54,70 @@ Open <http://127.0.0.1:7860>.
 
 Set `JRT_PORT` or `JRT_HOST` if you need another address.
 
-## First run on a CPU (no robot)
+## First run, no robot (CPU)
 
 1. Click **Create demo dataset**. Wait for "dataset ready" in the live log.
 2. Keep policy **ACT**. Use 200 steps, batch 4, save every 200.
 3. Click **Start training**.
 
-The loss drops a lot on this demo. Output goes to `runs/<run-id>/output/checkpoints/`.
+The loss drops a lot. Output goes to `runs/<run-id>/output/checkpoints/`. The skill appears in the Skills card.
 
-A CPU run of 200 steps takes a few minutes. A GPU is much faster. Big VLA models such as Pi0 or GR00T need a GPU.
+## Real robot: full path
 
-## Train on your own robot data
+1. **Plug in both arms.** Follower (robot) and leader (teleop). Two USB ports show up.
+2. **Set the ports.** JRT lists them in the port field. Put the follower port in `Port` and the leader port in `Leader port`.
+3. **Calibrate.** Run calibrate twice: once with `Robot type` = follower, once with the leader type. Move each joint by hand when asked. The first run writes the calibration files.
+4. **Record.** Set dataset name (`your-name/pick-cup`), the task text, episodes and seconds. Press **Start recording**. The leader arm moves the follower; JRT stores video and joint data.
+5. **Train.** The new dataset appears in the dataset list. Pick it, pick ACT, set 5000 steps or more, and start. A GPU makes this much faster.
+6. **Run the skill.** The finished run appears in Skills. Pick it, set the robot port, press **Run on robot**. The arm now moves by itself.
 
-Record first with the library recorder, for example:
-
-```bash
-lerobot-record \
-  --robot.type=so101_follower \
-  --robot.port=COM5 \
-  --teleop.type=so101_leader \
-  --teleop.port=COM4 \
-  --dataset.repo_id=your-name/my-task \
-  --dataset.num_episodes=20
-```
-
-The dataset lands in `~/.cache/huggingface/lerobot/your-name/my-task`. Reload the page and JRT lists it. Pick it, pick ACT, and train.
+Safety: the arm moves on its own in step 6. Keep the power switch in reach and the workspace clear.
 
 ## API
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/state` | Environment, datasets, runs, active run (with log and loss points) |
+| GET | `/api/state` | Environment, datasets, skills, runs, active run (with log and loss points) |
 | GET | `/api/policies` | Policy types registered by the library |
+| GET | `/api/robots` | Robot types, leader types, serial ports, driver errors |
+| GET | `/api/skills` | Saved skills |
+| GET | `/api/code?skill=<id>` | Deploy command and Python code for a skill |
 | GET | `/api/datasets` | Local datasets |
 | GET | `/api/runs` | Run history |
 | GET | `/api/runs/<id>` | One run: status, step, loss, log, metrics |
 | POST | `/api/datasets/demo` | Create the demo dataset |
 | POST | `/api/datasets/inspect` | Download and inspect a Hub dataset |
 | POST | `/api/train` | Start training |
+| POST | `/api/robot/calibrate` | Calibrate the arm |
+| POST | `/api/robot/record` | Record demonstrations |
+| POST | `/api/robot/run` | Run a skill on the robot |
 | POST | `/api/runs/<id>/stop` | Stop a run |
+| POST | `/api/skills/rename` | Rename a skill |
+| POST | `/api/skills/delete` | Remove a skill from the list (files stay) |
 
 ## Layout
 
 ```
 run.py                 start the server
-jrt/core.py            datasets, policy list, run manager
+jrt/core.py            datasets, policy list, run manager, robot commands
+jrt/robot.py           robot and port discovery, skill memory, code snippets
 jrt/server.py          HTTP API (stdlib only)
 jrt/train_main.py      trainer entry point with the Windows link fix
 jrt/static/            single page UI
 datasets/              local datasets (git ignored)
 runs/                  logs, configs, checkpoints (git ignored)
+skills.json            skill memory (git ignored)
 lerobot/               training library (git ignored)
 ```
 
 ## Notes
 
-- Only one run at a time, so a CPU is not overloaded.
+- One run at a time, so a CPU and the robot are not driven twice at once.
 - The server binds to `127.0.0.1` only. It is a local tool, not a public service.
 - A run is marked `stopped` after a server restart, because its process is gone.
-- Windows: the trainer links `checkpoints/last` with a symlink, which needs Developer Mode or an admin shell. JRT starts the trainer through `jrt/train_main.py`, which falls back to a directory junction (`mklink /J`). A plain `lerobot-train` can stop with `WinError 1314` after the last step.
+- Calibration and recording print prompts in the live log. Look there when a step seems stuck.
+- Windows: the trainer links `checkpoints/last` with a symlink, which needs Developer Mode or an admin shell. JRT starts the trainer through `jrt/train_main.py`, which falls back to a directory junction (`mklink /J`).
+- If the motor driver cannot load, the Robot card shows the driver error. Common causes: the `feetech` extra is not installed, or a company policy blocks the driver file.
+- On a machine where the driver file is blocked, install `pip install -e ".[training,core_scripts]"` only. The `feetech` extra then breaks training too, because the trainer imports the robot modules.
 
-All training code runs from the library in `lerobot/`. JRT adds the web layer, the dataset builder and the run history.
+All training and robot code runs from the library in `lerobot/`. JRT adds the web layer, the dataset builder, the skill memory and the run history.

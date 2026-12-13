@@ -6,6 +6,9 @@ datasets/
 runs/
 outputs/
 
+# Skill memory written by the app
+skills.json
+
 # Python
 __pycache__/
 *.py[cod]
