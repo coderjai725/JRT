@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -19,18 +20,40 @@ import threading
 import time
 import traceback
 from collections import deque
-from datetime import datetime
+from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 
+from .config import get_settings
+from .logging_setup import log
 from .robot import add_skill
 
+SETTINGS = get_settings()
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY_DIR = Path(os.environ.get("JRT_LIBRARY") or ROOT / "lerobot")
-DATASETS_DIR = ROOT / "datasets"
-RUNS_DIR = ROOT / "runs"
-SCRIPTS_DIR = ROOT / "scripts"
+LIBRARY_DIR = SETTINGS.library_dir
+DATASETS_DIR = SETTINGS.datasets_dir
+RUNS_DIR = SETTINGS.runs_dir
+SCRIPTS_DIR = SETTINGS.scripts_dir
 PYTHON = sys.executable
 IS_WINDOWS = os.name == "nt"
+VERSION = "0.3.0"
+
+
+@lru_cache(maxsize=1)
+def git_commit() -> str:
+    """Short commit of the JRT checkout, so a run records what produced it."""
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        return out.stdout.strip() or "unknown"
+    except Exception:
+        return "unknown"
 
 # ---------------------------------------------------------------------------
 # Policy catalogue
@@ -547,6 +570,45 @@ class Run:
             except Exception:
                 pass
             self._save_meta()
+            self._write_metrics()
+
+    def _write_manifest(self, cmd: list[str]) -> None:
+        payload = {
+            "id": self.id,
+            "kind": self.kind,
+            "title": self.title,
+            "command": cmd,
+            "cwd": str(ROOT),
+            "python": sys.version.split()[0],
+            "executable": PYTHON,
+            "platform": platform.platform(),
+            "jrt_version": VERSION,
+            "git_commit": git_commit(),
+            "created": datetime.now(UTC).isoformat(),
+            "meta": self.meta,
+        }
+        try:
+            (self.dir / "manifest.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        except Exception as exc:
+            log.warning("could not write manifest: %s", exc)
+
+    def _write_metrics(self) -> None:
+        payload = {
+            "id": self.id,
+            "status": self.status,
+            "step": self.step,
+            "total_steps": self.total_steps,
+            "loss": self.loss,
+            "lr": self.lr,
+            "started": self.started,
+            "finished": self.finished,
+            "returncode": self.returncode,
+            "metrics": self.metrics,
+        }
+        try:
+            (self.dir / "metrics.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        except Exception:
+            pass
 
     def _save_meta(self) -> None:
         payload = {
@@ -767,6 +829,9 @@ class RunManager:
     # -- process jobs ----------------------------------------------------
     def _spawn(self, run: Run, cmd: list[str], on_done=None) -> Run:
         self._register(run)
+        run.meta["cmd"] = cmd
+        run._write_manifest(cmd)
+        log.info("run start id=%s kind=%s", run.id, run.kind)
         run.write("[jrt] starting")
         run.write("$ " + subprocess.list2cmdline(cmd))
         run.write("")
@@ -840,6 +905,7 @@ class RunManager:
             "robot_type": cfg.get("robot_type"),
             "port": cfg.get("port"),
         })
+        run.meta["cmd"] = cmd
         return self._spawn(run, cmd)
 
     def start_eval(self, cfg: dict) -> Run:
@@ -871,6 +937,7 @@ class RunManager:
             "env_type": env_type,
             "episodes": episodes,
         })
+        run.meta["cmd"] = cmd
         return self._spawn(run, cmd)
 
     # -- python scripts ---------------------------------------------------
@@ -886,6 +953,7 @@ class RunManager:
             "command": cmd,
             "path": str(path),
         })
+        run.meta["cmd"] = cmd
         return self._spawn(run, cmd)
 
     # -- robot commands --------------------------------------------------
@@ -918,6 +986,7 @@ class RunManager:
             "robot_type": cfg.get("robot_type"),
             "port": cfg.get("port"),
         })
+        run.meta["cmd"] = cmd
         return self._spawn(run, cmd)
 
     def start_record(self, cfg: dict) -> Run:
@@ -973,6 +1042,7 @@ class RunManager:
             "robot_type": cfg.get("robot_type"),
             "port": cfg.get("port"),
         })
+        run.meta["cmd"] = cmd
         return self._spawn(run, cmd)
 
     def start_rollout(self, cfg: dict) -> Run:
@@ -1009,6 +1079,7 @@ class RunManager:
             "robot_type": cfg.get("robot_type"),
             "port": cfg.get("port"),
         })
+        run.meta["cmd"] = cmd
         return self._spawn(run, cmd)
 
     def _register_skill(self, run: Run) -> None:

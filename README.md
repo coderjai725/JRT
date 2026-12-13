@@ -1,52 +1,50 @@
 # JRT
 
-A web control room for a real robot arm. Record demonstrations, train a policy, then run that trained skill on the robot. All from the browser.
+JRT is a local web control room for robot learning. It records demonstrations from a robot arm, trains a policy, keeps every trained policy as a named skill, and runs that skill back on the robot.
 
-JRT does not re-implement robot learning. It drives the real training library and the real dataset format:
+JRT is a thin, auditable layer over [LeRobot](https://github.com/huggingface/lerobot). All learning and robot code runs from that library; JRT adds the workflow, the run record and the safety gates.
 
-- records real datasets from the robot and the leader arm,
-- starts real training runs and reads their logs,
-- saves every finished policy as a named skill you can run again,
-- shows the exact command and Python code for each skill.
+## Features
 
-## What you can do
+- **Datasets**: create a synthetic demo dataset, download a Hub dataset, list local datasets.
+- **Training**: pick policy, steps, batch size and save interval; live loss curve and log; stop button.
+- **Skills**: each finished run becomes a skill with its checkpoint path, model type and metrics.
+- **Robot**: calibrate, record with a leader arm, teleoperate, run a skill.
+- **Environments**: 15 simulation environments for testing a skill before hardware.
+- **Code**: write Python in the app and run it with the project environment (disabled by default).
+- **Run records**: every run writes `manifest.json` (command, Python, platform, git commit) and `metrics.json` (loss points, status, return code).
 
-- **See the environment**: library version, torch version, GPU or CPU, training packages, serial ports.
-- **Make a demo dataset** without a robot: a 2D arm moves a red dot to a green target.
-- **Download a dataset** from the Hugging Face Hub.
-- **Calibrate** the arm and the leader arm.
-- **Record demonstrations**: robot moves by the leader arm, JRT saves video, state and actions.
-- **Train** a policy with steps, batch size and save frequency. Live loss chart, live log, stop button.
-- **USB setup**: port list, the two motor setup commands, and a teleoperate button to move the arm by hand.
-- **Run a skill on the robot**: pick a saved skill, set the seconds, press run.
-- **Environments**: list of 15 simulation environments, and a test run of a skill inside one.
-- **Code**: write Python in the app, save it to `scripts/` and run it with the project environment. Output streams to the live log.
-- **Language**: switch the interface between English and Hinglish.
-- **Skills memory**: every finished training run becomes a skill in `skills.json`, with its policy folder.
-- **Code**: each skill shows a ready command, a Python load snippet and a dataset snippet.
+## Architecture
+
+```
+run.py                     entry point
+jrt/config.py              environment-driven settings
+jrt/core.py                dataset metadata, run manager, command builders
+jrt/robot.py               robot and port discovery, skill library, code snippets
+jrt/server.py              HTTP API, auth, origin checks, request log
+jrt/logging_setup.py       logging configuration
+jrt/train_main.py          trainer entry point with the Windows checkpoint-link fix
+jrt/static/                single page interface (no build step)
+tests/                     unit tests for command builders and the skill library
+```
+
+The server uses only the Python standard library. No web framework, no build step.
 
 ## Requirements
 
 - Python 3.12 or newer
-- The training library (LeRobot, Apache-2.0) in `lerobot/` next to `run.py`, installed with extras
-- For a real SO-101: two arms (follower and leader), two USB cables, a camera (optional but recommended)
+- LeRobot checkout in `lerobot/` (ignored by git)
+- LeRobot installed with extras: `training`, `core_scripts`, and `feetech` for SO-100 / SO-101 arms
 
-## Setup
+## Install
 
 ```bash
 git clone https://github.com/huggingface/lerobot.git lerobot
 cd lerobot
 pip install -e ".[training,core_scripts,feetech]"
 cd ..
+pip install -e ".[dev]"
 ```
-
-| Extra | Gives you |
-| --- | --- |
-| `training` | `accelerate`, `trackio`, the trainer |
-| `core_scripts` | `pyserial`, `pynput`, `rerun`, record and calibrate scripts |
-| `feetech` | motor driver for SO-100 / SO-101 arms |
-
-Use another folder name for the library? Set `JRT_LIBRARY` to its path.
 
 ## Run
 
@@ -56,39 +54,59 @@ python run.py
 
 Open <http://127.0.0.1:7860>.
 
-Set `JRT_PORT` or `JRT_HOST` if you need another address.
+## Configuration
 
-## First run, no robot (CPU)
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `JRT_HOST` | `127.0.0.1` | Bind address. Keep loopback for safety. |
+| `JRT_PORT` | `7860` | HTTP port. |
+| `JRT_TOKEN` | empty | When set, every API call needs `Authorization: Bearer <token>` or `X-JRT-Token`. Open the page with `?token=<value>` once. |
+| `JRT_ALLOW_SCRIPTS` | `0` | Set to `1` to enable the Python code runner. |
+| `JRT_LIBRARY` | `./lerobot` | Path to the LeRobot checkout. |
+| `JRT_LOG_LEVEL` | `INFO` | Log level for the server log. |
 
-1. Click **Create demo dataset**. Wait for "dataset ready" in the live log.
-2. Keep policy **ACT**. Use 200 steps, batch 4, save every 200.
-3. Click **Start training**.
+Example for a lab workstation:
 
-The loss drops a lot. Output goes to `runs/<run-id>/output/checkpoints/`. The skill appears in the Skills card.
+```bash
+JRT_TOKEN=$(python -c "import secrets;print(secrets.token_urlsafe(24))") \
+JRT_ALLOW_SCRIPTS=1 python run.py
+```
 
-## Real robot: full path
+## Security model
 
-1. **Plug in both arms.** Follower (robot) and leader (teleop). Two USB ports show up.
-2. **Set the ports.** JRT lists them in the port field. Put the follower port in `Port` and the leader port in `Leader port`.
-3. **Calibrate.** Run calibrate twice: once with `Robot type` = follower, once with the leader type. Move each joint by hand when asked. The first run writes the calibration files.
-4. **Record.** Set dataset name (`your-name/pick-cup`), the task text, episodes and seconds. Press **Start recording**. The leader arm moves the follower; JRT stores video and joint data.
-5. **Train.** The new dataset appears in the dataset list. Pick it, pick ACT, set 5000 steps or more, and start. A GPU makes this much faster.
-6. **Run the skill.** The finished run appears in Skills. Pick it, set the robot port, press **Run on robot**. The arm now moves by itself.
+- The server binds to loopback by default. It is a local tool, not a shared service.
+- Optional bearer token protects every API route. `/api/health` and static files stay open.
+- Cross-origin POST requests are rejected, so another website cannot start a robot run.
+- The code runner is off by default. It runs real Python with your user rights; only enable it on a machine you control.
+- Run commands are built from a fixed allow-list of LeRobot scripts. User input never becomes a shell string.
 
-Safety: the arm moves on its own in step 6. Keep the power switch in reach and the workspace clear.
+## Workflow: demo without hardware
+
+1. Open **Dataset**, create the demo dataset, wait for `dataset ready` in the log.
+2. In **Training** keep ACT, 200 steps, batch 4, save every 200. Start.
+3. The skill appears under **Skills**. `/api/code` shows a deploy command and Python load snippet.
+
+## Workflow: real arm
+
+1. Connect the follower and the leader arm. Refresh ports in **USB connect**.
+2. Run the two setup commands once (motors, port). Copy them from the page.
+3. Calibrate the follower, then the leader.
+4. Record 20 or more episodes with the leader arm.
+5. Train ACT on the new dataset. A GPU is much faster.
+6. Test the skill in a simulation environment.
+7. Run the skill on the robot. Keep the power switch in reach.
 
 ## API
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/state` | Environment, datasets, skills, runs, active run (with log and loss points) |
-| GET | `/api/policies` | Policy types registered by the library |
+| GET | `/api/health` | Liveness, version, enabled features, active run |
+| GET | `/api/state` | Environment, datasets, skills, scripts, runs |
+| GET | `/api/policies` | Registered policy types |
 | GET | `/api/robots` | Robot types, leader types, serial ports, driver errors |
-| GET | `/api/skills` | Saved skills |
 | GET | `/api/envs` | Simulation environments |
-| GET | `/api/scripts` | Saved Python scripts |
-| GET | `/api/code?skill=<id>` | Deploy command and Python code for a skill |
-| GET | `/api/datasets` | Local datasets |
+| GET | `/api/skills` | Saved skills |
+| GET | `/api/code?skill=<id>` | Deploy command and Python snippets |
 | GET | `/api/runs` | Run history |
 | GET | `/api/runs/<id>` | One run: status, step, loss, log, metrics |
 | POST | `/api/datasets/demo` | Create the demo dataset |
@@ -96,38 +114,44 @@ Safety: the arm moves on its own in step 6. Keep the power switch in reach and t
 | POST | `/api/train` | Start training |
 | POST | `/api/robot/calibrate` | Calibrate the arm |
 | POST | `/api/robot/record` | Record demonstrations |
-| POST | `/api/robot/run` | Run a skill on the robot |
 | POST | `/api/robot/teleoperate` | Move the robot with the leader arm |
+| POST | `/api/robot/run` | Run a skill on the robot |
 | POST | `/api/eval` | Test a skill in a simulation environment |
-| POST | `/api/scripts/run` | Save and run a Python script |
+| POST | `/api/scripts/run` | Save and run a Python script (opt-in) |
 | POST | `/api/runs/<id>/stop` | Stop a run |
 | POST | `/api/skills/rename` | Rename a skill |
 | POST | `/api/skills/delete` | Remove a skill from the list (files stay) |
 
-## Layout
+Errors return `{"ok": false, "error": "..."}` with status 400, 401, 403, 404, 409 or 500.
 
-```
-run.py                 start the server
-jrt/core.py            datasets, policy list, run manager, robot commands
-jrt/robot.py           robot and port discovery, skill memory, code snippets
-jrt/server.py          HTTP API (stdlib only)
-jrt/train_main.py      trainer entry point with the Windows link fix
-jrt/static/            single page UI
-datasets/              local datasets (git ignored)
-runs/                  logs, configs, checkpoints (git ignored)
-skills.json            skill memory (git ignored)
-scripts/               your Python scripts (git ignored)
-lerobot/               training library (git ignored)
+## Tests and lint
+
+```bash
+python -m pytest
+ruff check jrt tests
 ```
 
-## Notes
+CI runs both on Python 3.12 (see `.github/workflows/ci.yml`).
 
-- One run at a time, so a CPU and the robot are not driven twice at once.
-- The server binds to `127.0.0.1` only. It is a local tool, not a public service.
-- A run is marked `stopped` after a server restart, because its process is gone.
-- Calibration and recording print prompts in the live log. Look there when a step seems stuck.
-- Windows: the trainer links `checkpoints/last` with a symlink, which needs Developer Mode or an admin shell. JRT starts the trainer through `jrt/train_main.py`, which falls back to a directory junction (`mklink /J`).
-- If the motor driver cannot load, the Robot card shows the driver error. Common causes: the `feetech` extra is not installed, or a company policy blocks the driver file.
-- On a machine where the driver file is blocked, install `pip install -e ".[training,core_scripts]"` only. The `feetech` extra then breaks training too, because the trainer imports the robot modules.
+## Data and artifacts
 
-All training and robot code runs from the library in `lerobot/`. JRT adds the web layer, the dataset builder, the skill memory and the run history.
+| Path | Content | In git |
+| --- | --- | --- |
+| `datasets/` | Recorded and downloaded datasets | no |
+| `runs/` | Logs, configs, checkpoints, manifests, metrics | no |
+| `scripts/` | Python scripts written in the app | no |
+| `skills.json` | Skill library | no |
+| `lerobot/` | Training library checkout | no |
+
+## Known limitations
+
+- One run at a time. There is no job queue for parallel training.
+- No user accounts. Use `JRT_TOKEN` and a private network if more than one person uses it.
+- Robot control is not tested in CI. It needs real hardware; CI covers command building and validation only.
+- Environment tests need the matching extra, for example `pip install -e "lerobot[pusht]"`.
+- On Windows the trainer links `checkpoints/last` with a symlink, which needs Developer Mode or an admin shell. JRT starts the trainer through `jrt/train_main.py` and falls back to a directory junction.
+- If a security policy blocks the motor driver (`rustypot`), robot routes fail with the driver error. Install only `[training,core_scripts]` on such a machine.
+
+## License
+
+MIT. LeRobot is Apache-2.0 and is used as a dependency; JRT does not redistribute it.

@@ -22,8 +22,25 @@ function esc(text) {
   return String(text ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
+const TOKEN = (() => {
+  const url = new URL(window.location.href);
+  const fromUrl = url.searchParams.get("token");
+  if (fromUrl) {
+    localStorage.setItem("jrt-token", fromUrl);
+    url.searchParams.delete("token");
+    window.history.replaceState({}, "", url);
+    return fromUrl;
+  }
+  return localStorage.getItem("jrt-token") || "";
+})();
+
 async function api(path, options) {
-  const res = await fetch(path, options);
+  const config = { ...(options || {}) };
+  config.headers = { ...(config.headers || {}), ...(TOKEN ? { "X-JRT-Token": TOKEN } : {}) };
+  const res = await fetch(path, config);
+  if (res.status === 401) {
+    throw new Error("This server needs a token. Open the URL with ?token=<JRT_TOKEN>.");
+  }
   const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
   if (!res.ok || data.ok === false) {
     throw new Error(data.error || `HTTP ${res.status}`);
@@ -261,6 +278,13 @@ async function refresh() {
     state.scripts = data.scripts || [];
     renderScripts();
     state.active = data.active;
+    state.features = data.features || {};
+    const scriptsAllowed = state.features.scripts !== false;
+    $("script-run").disabled = !scriptsAllowed;
+    if (!scriptsAllowed) {
+      $("script-hint").textContent =
+        "The code runner is disabled on this server. Start JRT with JRT_ALLOW_SCRIPTS=1 to enable it.";
+    }
 
     renderChips();
     renderDatasets();
@@ -666,80 +690,9 @@ $("script-clear").addEventListener("click", () => {
   $("script-code").value = "";
 });
 
-// -------------------------------------------------------------------- i18n
-const I18N = {
-  en: {},
-  hi: {
-    subtitle: "Browser se robot policy train karo. Record, train, run.",
-    sec_dataset: "1. Dataset",
-    sec_train: "2. Training",
-    sec_robot: "3. Robot",
-    sec_setup: "4. USB connect",
-    sec_env: "5. Environment",
-    sec_script: "6. Code",
-    sec_live: "Live run",
-    sec_skills: "Skills (JRT memory)",
-    sec_history: "History",
-    refresh: "Refresh",
-    copy: "Copy",
-    stop: "Stop",
-    demo_title: "Demo dataset banao (robot ki zaroorat nahi)",
-    demo_hint: "Asli dataset likhta hai: 2D arm red dot ko target tak le jata hai.",
-    demo_btn: "Demo dataset banao",
-    hf_title: "Hugging Face se dataset download karo",
-    hf_hint: "Dataset id daalo, jaise your-name/my-task.",
-    hf_btn: "Download karo",
-    train_btn: "Training shuru karo",
-    train_hint: "Training ka log, config aur checkpoint run folder me jata hai.",
-    calibrate_btn: "Robot calibrate karo",
-    calibrate_hint: "Calibration arm ko middle position par le jata hai, phir haath se ghumana hota hai.",
-    record_title: "Leader arm se demonstration record karo",
-    record_btn: "Recording shuru karo",
-    robot_hint: "Recording video aur joint data save karti hai. Naya run shuru karne se pehle purana roko.",
-    run_title: "Train ki hui skill robot par chalao",
-    run_btn: "Robot par chalao",
-    run_hint: "Robot khud chalega. Power switch paas rakho.",
-    setup_hint: "Arm ko USB me lagao. JRT port upar dikhata hai. Do setup step terminal me chalte hain, kyunki wo ek-ek motor plug karwate hain.",
-    move_title: "Robot ko haath se chalao",
-    move_hint: "Teleoperation: aap leader arm ghumao, follower copy karta hai. Rokne ke liye Stop dabao.",
-    teleop_btn: "Movement shuru karo (teleoperate)",
-    env_hint: "Asli arm par chalane se pehle skill ko simulation me test karo. Har environment ka apna package chahiye.",
-    eval_btn: "Environment me skill test karo",
-    script_hint: "Python likho, project me save karo, project environment se chalao. Output live log me aata hai.",
-    script_btn: "Code chalao",
-    script_safe: "Ye aapke computer par asli Python chalata hai. Sirf wahi code chalao jo aap samajhte ho.",
-    no_run: "Abhi koi run nahi. Dataset record karo ya training shuru karo.",
-    skills_hint: "Har finished training skill ban jati hai, policy folder ke saath. Dobara training ki zaroorat nahi.",
-    code_title: "Chuni hui skill ka code",
-  },
-};
-
-function currentLang() {
-  return localStorage.getItem("jrt-lang") || "en";
-}
-
-const EN_TEXT = {};
-
-function applyLang(lang) {
-  localStorage.setItem("jrt-lang", lang);
-  $("lang").value = lang;
-  document.documentElement.lang = lang === "hi" ? "hi" : "en";
-  document.querySelectorAll("[data-i18n]").forEach((node) => {
-    const key = node.dataset.i18n;
-    if (!(key in EN_TEXT)) EN_TEXT[key] = node.textContent;
-    node.textContent = lang === "hi" && I18N.hi[key] ? I18N.hi[key] : EN_TEXT[key];
-  });
-  document.querySelectorAll("[data-copy]").forEach((button) => {
-    button.textContent = "Copy";
-  });
-}
-
-$("lang").addEventListener("change", (event) => applyLang(event.target.value));
-
 // ------------------------------------------------------------------ boot
 loadPolicies();
 loadRobots();
 loadEnvs();
 refresh();
-setTimeout(() => applyLang(currentLang()), 300);
 setInterval(refresh, 1500);

@@ -1,0 +1,24 @@
+[project]
+name = "jrt"
+version = "0.3.0"
+description = "Web control room for training and running robot policies with LeRobot"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.6"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+exclude = ["lerobot", "datasets", "runs", "scripts", ".freebuff"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
