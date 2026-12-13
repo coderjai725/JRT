@@ -220,7 +220,7 @@ function drawChart(points) {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
 
-  ctx.strokeStyle = "#1c2437";
+  ctx.strokeStyle = "#262b31";
   ctx.lineWidth = 1;
   for (let i = 1; i < 4; i++) {
     const y = (height / 4) * i;
@@ -250,18 +250,18 @@ function drawChart(points) {
   ctx.lineTo(x(points.length - 1), height - 10);
   ctx.closePath();
   const grad = ctx.createLinearGradient(0, 0, 0, height);
-  grad.addColorStop(0, "rgba(91,140,255,0.35)");
-  grad.addColorStop(1, "rgba(91,140,255,0.02)");
+  grad.addColorStop(0, "rgba(255,106,26,0.22)");
+  grad.addColorStop(1, "rgba(255,106,26,0.01)");
   ctx.fillStyle = grad;
   ctx.fill();
 
   ctx.beginPath();
   points.forEach((p, i) => (i === 0 ? ctx.moveTo(x(i), y(p.loss)) : ctx.lineTo(x(i), y(p.loss))));
-  ctx.strokeStyle = "#6f9bff";
+  ctx.strokeStyle = "#ff6a1a";
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  ctx.fillStyle = "#8b98b1";
+  ctx.fillStyle = "#8d949d";
   ctx.font = "11px ui-monospace, monospace";
   ctx.fillText(max.toFixed(3), 12, 14);
   ctx.fillText(min.toFixed(3), 12, height - 4);
