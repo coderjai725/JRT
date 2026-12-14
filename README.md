@@ -57,13 +57,19 @@ The server uses only the Python standard library. No web framework, no build ste
 
 ## Install
 
+JRT is the app. It does not contain the robot learning engine. The engine is [LeRobot](https://github.com/huggingface/lerobot), and it installs next to JRT. That is why the steps clone LeRobot: one folder for the app you cloned, one folder `lerobot/` for the engine.
+
 ```bash
+# 1. the engine, from its own public repo (Apache-2.0, about 450 MB)
 git clone https://github.com/huggingface/lerobot.git lerobot
 cd lerobot
 pip install -e ".[training,core_scripts,feetech]"
 cd ..
+# 2. this app
 pip install -e ".[dev]"
 ```
+
+If you already installed LeRobot another way, set `JRT_LIBRARY` to that folder. JRT imports the installed `lerobot` package, so the folder only needs to exist for reference.
 
 ## Run
 
