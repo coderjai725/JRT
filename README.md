@@ -4,6 +4,8 @@ JRT is a local web control room for robot learning. It records demonstrations fr
 
 JRT is a thin, auditable layer over [LeRobot](https://github.com/huggingface/lerobot). All learning and robot code runs from that library; JRT adds the workflow, the run record and the safety gates.
 
+![JRT control room](docs/ui-full.png)
+
 ## Features
 
 - **Datasets**: create a synthetic demo dataset, download a Hub dataset, list local datasets.
@@ -13,6 +15,23 @@ JRT is a thin, auditable layer over [LeRobot](https://github.com/huggingface/ler
 - **Environments**: 15 simulation environments for testing a skill before hardware.
 - **Code**: write Python in the app and run it with the project environment (disabled by default).
 - **Run records**: every run writes `manifest.json` (command, Python, platform, git commit) and `metrics.json` (loss points, status, return code).
+
+## Measured results
+
+Numbers from the reference machine: Windows 11, CPU only, Python 3.12.7, torch 2.15.0+cpu, LeRobot 0.7.2, no robot attached.
+
+| Item | Result |
+| --- | --- |
+| Test suite | 18 tests passed (`python -m pytest`) |
+| Lint | `ruff check jrt tests` clean |
+| HTTP API | `/api/state` answered in 0.6 to 0.7 ms (local, 3 calls) |
+| Demo dataset | 8 episodes, 320 frames, 10 fps, 96x96 RGB images, 184 KB |
+| Training run, ACT, CPU | 200 steps, final loss 3.4610 |
+| Short run, ACT, CPU | 2 steps, 37 s, checkpoint and skill saved |
+| Catalog | 18 robot types, 20 teleoperator types, 15 environments, 2 serial ports |
+| Run records | 7 runs, each with `manifest.json` and `metrics.json` |
+| Demo without hardware | dataset, training, checkpoint, skill and code snippet all work |
+| Real arm | not verified. No arm on the reference machine, and a security policy blocks the motor driver there |
 
 ## Architecture
 
@@ -87,6 +106,7 @@ JRT_ALLOW_SCRIPTS=1 python run.py
 3. The skill appears under **Skills**. `/api/code` shows a deploy command and Python load snippet.
 
 ## Workflow: real arm
+
 
 1. Connect the follower and the leader arm. Refresh ports in **USB connect**.
 2. Run the two setup commands once (motors, port). Copy them from the page.
